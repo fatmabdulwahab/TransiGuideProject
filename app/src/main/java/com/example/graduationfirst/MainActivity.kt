@@ -20,10 +20,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.graduationfirst.network.TransGuideApiClient
 import com.example.graduationfirst.ui.theme.GraduationFirstTheme
-
-
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,10 +41,9 @@ fun JournyScreen() {
 
     var fromText by remember { mutableStateOf("") }
     var toText by remember { mutableStateOf("") }
-
-    val busList = List(5) { i ->
-        Bus("Bus $i", 42 + i, "Bus", "Station $i")
-    }
+    var routesUiState by remember { mutableStateOf<RoutesUiState>(RoutesUiState.Idle) }
+    val routesRepository = remember { TransGuideApiClient.routesRepository }
+    val coroutineScope = rememberCoroutineScope()
 
     Column(
         modifier = Modifier
@@ -58,7 +56,7 @@ fun JournyScreen() {
             modifier = Modifier
                 .padding(top = 12.dp)
                 .fillMaxWidth(0.9f)
-                .height(280.dp)
+                .height(340.dp)
                 .padding(10.dp)
                 .background(
                     color = Color.White,
@@ -100,37 +98,73 @@ fun JournyScreen() {
                     keyboardType = KeyboardType.Text
                 )
             )
+
+            Button(
+                onClick = {
+                    coroutineScope.launch {
+                        routesUiState = RoutesUiState.Loading
+                        val result = routesRepository.searchRoutes(
+                            userLocation = fromText,
+                            destination = toText
+                        )
+                        routesUiState = result.fold(
+                            onSuccess = { RoutesUiState.Success(it) },
+                            onFailure = {
+                                RoutesUiState.Error(it.localizedMessage ?: "Unable to load routes")
+                            }
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth(0.96f)
+                    .padding(start = 25.dp, top = 12.dp)
+            ) {
+                Text("Search")
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // العمود الأبيض القابل للتمرير
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.9f)
-                .height(650.dp)
+                .weight(1f)
+                .padding(bottom = 16.dp)
                 .background(
                     color = Color.White,
                     shape = RoundedCornerShape(15.dp)
                 )
                 .padding(top = 10.dp)
         ) {
-            lazylazy(busList)
+            when (val state = routesUiState) {
+                RoutesUiState.Idle -> RoutesMessage("Enter your trip and tap Search")
+                RoutesUiState.Loading -> CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center)
+                )
+                is RoutesUiState.Error -> RoutesMessage(state.message)
+                is RoutesUiState.Success -> {
+                    if (state.routes.isEmpty()) {
+                        RoutesMessage("No routes found")
+                    } else {
+                        RoutesList(state.routes)
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-fun lazylazy(listInfo: List<Bus>) {
+fun RoutesList(listInfo: List<Bus>) {
     LazyColumn {
         items(listInfo) { bus ->
-            card(bus)
+            RouteCard(bus)
         }
     }
 }
 
 @Composable
-fun card(bus: Bus) {
+fun RouteCard(bus: Bus) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -147,16 +181,59 @@ fun card(bus: Bus) {
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = bus.busNumber, color = Color.LightGray)
-                Text(text = bus.ticketPrice.toString(), color = Color.LightGray, modifier = Modifier
-                    .background(Color(0xFFFF9800),
-                        shape = RoundedCornerShape(3.dp)
-                    ))
-                Text(text = bus.vehicleType, color = Color.LightGray)
-                Text(text = bus.lastStation, color = Color.LightGray)
+                Text(text = bus.busNumber, color = Color.DarkGray)
+                Text(
+                    text = bus.ticketPrice?.let { "$it EGP" } ?: "N/A",
+                    color = Color.White,
+                    modifier = Modifier
+                        .background(
+                            Color(0xFFFF9800),
+                            shape = RoundedCornerShape(3.dp)
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+                Text(text = bus.vehicleType, color = Color.DarkGray)
+                Text(text = bus.lastStation, color = Color.DarkGray)
+            }
+
+            bus.routeName?.let {
+                Text(text = it, color = Color.DarkGray, modifier = Modifier.padding(top = 8.dp))
+            }
+
+            if (bus.startPoint != null || bus.endPoint != null) {
+                Text(
+                    text = listOfNotNull(bus.startPoint, bus.endPoint).joinToString(" -> "),
+                    color = Color.Gray,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            bus.averageTimeInMinutes?.let {
+                Text(
+                    text = "Average time: $it min",
+                    color = Color.Gray,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
         }
     }
+}
+
+@Composable
+fun RoutesMessage(message: String) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text = message, color = Color.Gray)
+    }
+}
+
+private sealed interface RoutesUiState {
+    data object Idle : RoutesUiState
+    data object Loading : RoutesUiState
+    data class Success(val routes: List<Bus>) : RoutesUiState
+    data class Error(val message: String) : RoutesUiState
 }
 
 @Preview(showSystemUi = true)
