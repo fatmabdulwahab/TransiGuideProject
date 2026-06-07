@@ -9,8 +9,10 @@ import com.example.graduationfirst.data.BusRepository
 import kotlinx.coroutines.launch
 
 class JourneyViewModel(
-    private val repository: BusRepository = BusRepository()
+    private val repository: BusRepository
 ) : ViewModel() {
+    constructor() : this(BusRepository())
+
     var uiState: JourneyUiState by mutableStateOf(JourneyUiState.Loading)
         private set
 
